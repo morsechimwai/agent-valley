@@ -54,26 +54,25 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertEqual(IslandGeometry.openRoom(apple: apple), 14)
         XCTAssertEqual(card.height, NotchGeometry.openFrame(screen: screen, barHeight: 28, contentHeight: 200).height + 14)
         XCTAssertEqual(IslandGeometry.openRoom(apple: CGRect(x: 700, y: 940, width: 120, height: 37)), 9.5)
-        XCTAssertEqual(IslandGeometry.welcome(screen: screen, apple: apple).maxY, 979)
     }
 
     func testTheTopEdgeStillReaches() {
-        func frames(_ expanded: Bool, _ alerting: Bool, _ welcoming: Bool) -> (bar: CGRect, island: CGRect, window: CGRect) {
-            IslandGeometry.frames(screen: screen, apple: apple, expanded: expanded, alerting: alerting, welcoming: welcoming, contentHeight: 200)
+        func frames(_ expanded: Bool, _ alerting: Bool) -> (bar: CGRect, island: CGRect, window: CGRect) {
+            IslandGeometry.frames(screen: screen, apple: apple, expanded: expanded, alerting: alerting, contentHeight: 200)
         }
-        let shut = frames(false, false, false)
+        let shut = frames(false, false)
         XCTAssertEqual(shut.bar.maxY, 982)
         XCTAssertTrue(NotchGeometry.isOver(shut.bar, cursor: CGPoint(x: 756, y: 982)))
-        let alerting = frames(false, true, false)
+        let alerting = frames(false, true)
         XCTAssertEqual(alerting.bar, IslandGeometry.reach(IslandGeometry.alert(screen: screen, apple: apple), screen: screen))
         XCTAssertTrue(NotchGeometry.isOver(alerting.bar, cursor: CGPoint(x: 756 + 150, y: 925)))
-        let open = frames(true, false, false)
+        let open = frames(true, false)
         XCTAssertEqual(open.island.maxY, 982)
         // Room for the spring to overshoot the card.
         let card = IslandGeometry.open(screen: screen, apple: apple, contentHeight: 200)
         XCTAssertTrue(open.window.contains(NotchGeometry.stageFrame(around: card)))
         XCTAssertTrue(NotchGeometry.isOver(open.island, cursor: CGPoint(x: 756, y: 979)))
-        for state in [shut, frames(false, true, false), open, frames(false, false, true)] {
+        for state in [shut, alerting, open] {
             XCTAssertEqual(state.window.maxY, 982)
         }
     }
@@ -95,9 +94,8 @@ final class IslandGeometryTests: XCTestCase {
     }
 
     func testAnAlertOnlyOnAShutIsland() {
-        XCTAssertTrue(IslandGeometry.shouldAlert(island: true, expanded: false, welcoming: false))
-        XCTAssertFalse(IslandGeometry.shouldAlert(island: false, expanded: false, welcoming: false))
-        XCTAssertFalse(IslandGeometry.shouldAlert(island: true, expanded: true, welcoming: false))
-        XCTAssertFalse(IslandGeometry.shouldAlert(island: true, expanded: false, welcoming: true))
+        XCTAssertTrue(IslandGeometry.shouldAlert(island: true, expanded: false))
+        XCTAssertFalse(IslandGeometry.shouldAlert(island: false, expanded: false))
+        XCTAssertFalse(IslandGeometry.shouldAlert(island: true, expanded: true))
     }
 }

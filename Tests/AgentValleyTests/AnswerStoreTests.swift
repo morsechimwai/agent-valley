@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import Combine
 import XCTest
 @testable import AgentValley
@@ -265,6 +266,14 @@ final class AnswerStoreTests: XCTestCase {
         clock += 5
         XCTAssertEqual(store.answer(byKey: .allow, at: clock, in: shown, whole: { _ in true }, panelOpenedAt: nil), .refused(again, cut: false))
         XCTAssertEqual(replies.count, 1)
+    }
+
+    // A write whose value runs over lines cannot be shown whole, so a click cannot allow it.
+    func testAClickCannotAllowAWriteThePanelCannotShow() {
+        let input: [String: Any] = ["tool_name": "Write", "tool_input": ["file_path": "/tmp/a.txt", "content": "hello\n"], "transcript_path": "/r/p/s1.jsonl"]
+        let id = add(Ask(hookInput: try! JSONSerialization.data(withJSONObject: input))!)
+        click(id, .allow)
+        XCTAssertTrue(replies.isEmpty)
     }
 
     // What a key may answer depends on what the request is. A request that cannot be shown in
@@ -705,7 +714,6 @@ final class AnswerStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .failed("its folder is open to other accounts"))
     }
 
-
     // MARK: a sub-agent's request
 
     // Claude Code shows a sub-agent's prompt in the terminal only once every hook is done. One
@@ -770,5 +778,32 @@ final class AnswerStoreTests: XCTestCase {
         XCTAssertTrue(store.pending.isEmpty)
         XCTAssertTrue(store.settled.isEmpty)
         XCTAssertEqual(replies.count, 1)
+    }
+
+    private func raw(_ tool: String, _ input: [String: Any], agent: String? = "a1") -> Ask {
+        var hook: [String: Any] = ["tool_name": tool, "tool_input": input, "transcript_path": "/r/p/s1.jsonl"]
+        hook["agent_id"] = agent
+        return Ask(hookInput: try! JSONSerialization.data(withJSONObject: hook))!
+    }
+
+    private func twoQuestions() -> Ask {
+        let q = { (text: String) -> [String: Any] in ["question": text, "multiSelect": false, "options": [["label": "Red"], ["label": "Blue"]]] }
+        return raw("AskUserQuestion", ["questions": [q("Which?"), q("And?")]])
+    }
+
+    private func longWrite() -> Ask { raw("Write", ["file_path": "/r/a.txt", "content": nine]) }
+
+    private func plan() -> Ask { raw("ExitPlanMode", ["plan": "Step one\nStep two"]) }
+
+    private func previewQuestion() -> Ask {
+        raw("AskUserQuestion", ["questions": [["question": "Which?", "multiSelect": false, "options": [["label": "Red", "preview": "x"], ["label": "Blue"]]]]])
+    }
+
+    // Whatever its kind, a sub-agent's request the panel cannot answer is let go at once.
+    func testASubAgentsRequestOfAnyKindThePanelCannotAnswerIsLetGoAtOnce() {
+        for ask in [longWrite(), plan(), twoQuestions(), previewQuestion()] { add(ask) }
+        XCTAssertEqual(replies.count, 4)
+        XCTAssertEqual(store.pending.map(\.hidden), [true, true, true, true])
+        XCTAssertEqual(store.pending.map(\.released), [true, true, true, true])
     }
 }

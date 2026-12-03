@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.35 — 2026-12-03
+
+- The plugin that answers from the notch has three hooks now. The fourth waited at the end of a turn while you were Away with a phone paired. The iPhone app is gone, and Away mode and that hook go with it. Allow and Deny from the notch and the crew's names work as before.
+- A plugin installed before this update still has the fourth hook. It ends at once, as it always did when you weren't Away.
+- When you answer a plan from the notch, its card says "Approved" or "Kept planning", not "Allowed once" or "Denied".
+- A request with a letter in it that draws as nothing, such as a Hangul filler or a blank Braille pattern, is asked in your terminal instead of the notch, so nothing in it can hide from you.
+
 ## 0.3.34 — 2026-11-03
 
 - If you pay for Claude Code per use, with an API key or through Bedrock, Vertex, Foundry or a gateway, the app shows what today has cost at API prices where your plan limits would be: on the bar, at the top of the panel, in settings and in the terminal's status line. A small badge says how you pay, and the count starts again at midnight. When some sessions run on a plan and others pay per use, the plan's limits are shown.

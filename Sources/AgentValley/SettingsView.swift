@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import AppKit
 import ServiceManagement
 import SwiftUI
@@ -25,7 +26,12 @@ enum SettingsTab: String, CaseIterable {
     case about
 
     /// The word on its tab.
-    var label: String { self == .claudeCode ? "Claude Code" : rawValue.capitalized }
+    var label: String {
+        switch self {
+        case .claudeCode: return "Claude Code"
+        default: return rawValue.capitalized
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -59,7 +65,8 @@ struct SettingsView: View {
                 // Both at their own width: six pages fit beside the way back a little closer together.
                 BackToAgents(action: back).fixedSize()
                 Spacer(minLength: 0)
-                PageTabs(title: "Settings pages", pages: SettingsTab.allCases, label: { $0.label }, selection: $tab, inset: 5,
+                PageTabs(title: "Settings pages", pages: SettingsTab.allCases, label: { $0.label },
+                         selection: $tab, inset: 5,
                          note: { $0 == .about ? updates.waiting.map(Format.updateWaiting) : nil })
                     .fixedSize()
             }
@@ -675,12 +682,23 @@ struct Legend: View {
 
 /// One setting: its name in bold, what it does under it, smaller and grey. At one size and
 /// weight the two read as one block, and a name could not be told from its caption.
-private struct SettingRow<Control: View>: View {
+struct SettingRow<Control: View>: View {
     let title: String
     var caption: String? = nil
     /// Something that needs the person's attention, in full white under the name.
     var note: String? = nil
     @ViewBuilder let control: Control
+    /// Something big between the name and the caption, on a line of its own.
+    var above: AnyView? = nil
+
+    init(title: String, caption: String? = nil, note: String? = nil, @ViewBuilder above: () -> some View, @ViewBuilder control: () -> Control) {
+        self.title = title; self.caption = caption; self.note = note
+        self.above = AnyView(above()); self.control = control()
+    }
+
+    init(title: String, caption: String? = nil, note: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title; self.caption = caption; self.note = note; self.control = control()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -689,6 +707,7 @@ private struct SettingRow<Control: View>: View {
                 Spacer()
                 control
             }
+            if let above { above }
             // What is wrong comes first, in full white: under a caption of four lines it sat
             // below the edge of the page.
             if let note {
@@ -703,7 +722,7 @@ private struct SettingRow<Control: View>: View {
 }
 
 /// Settings on one subject in one box, a thin line between each, as System Settings has them.
-private struct SettingGroup<Content: View>: View {
+struct SettingGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -772,7 +791,7 @@ struct PageTabs<Page: Hashable>: View {
     let pages: [Page]
     let label: (Page) -> String
     @Binding var selection: Page
-    /// The room either side of each name.
+    /// Room either side of each page's name.
     var inset: CGFloat = 8
     /// What waits on a page: a green dot after its name, and these words to a screen reader.
     var note: (Page) -> String? = { _ in nil }

@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import CoreServices
 import Foundation
 
@@ -367,17 +368,12 @@ final class AgentStore: ObservableObject {
     /// Finds the tab of a session's process in its app.
     private let tab: (Int32, OwnerApp) -> TabPlace?
     /// Whether the person has asked for a click to reach a session's own tab. While they have
-    /// not, no card is given one; the send route still looks up its own, with no Apple event.
-    /// Only touched on `queue`.
+    /// not, no card is given one. Only touched on `queue`.
     private var tabs = false
     /// The app each live session runs in, by session id.
     private(set) var owners: [String: OwnerApp] = [:]
     /// The app found for each Claude Code process, by pid and when the process began. Only touched on `queue`.
-    private var owned: [Int32: (startedAt: Date, app: OwnerApp, route: SendRoute)] = [:]
-    /// The way each live session can be told something, by session id. Only touched on `queue`.
-    private var reachNow: [String: SessionReach] = [:]
-    /// The same, handed to the main thread.
-    @Published private(set) var reach: [String: SessionReach] = [:]
+    private var owned: [Int32: (startedAt: Date, app: OwnerApp)] = [:]
     private let queue = DispatchQueue(label: "agent-valley.store")
     private var stream: FSEventStreamRef?
     private var timer: DispatchSourceTimer?
@@ -489,7 +485,7 @@ final class AgentStore: ObservableObject {
         for (pid, known) in owned {
             var app = known.app
             app.tab = on ? tab(pid, app) : nil
-            owned[pid] = (known.startedAt, app, known.route)
+            owned[pid] = (known.startedAt, app)
         }
     }
 
@@ -763,20 +759,6 @@ final class AgentStore: ObservableObject {
         info(ofProcess: pid).flatMap(ttyPath)
     }
 
-    /// Terminal, process groups and start time of a process from one reading, or nil when no
-    /// such process is running.
-    static func facts(ofProcess pid: Int32) -> ProcessFacts? {
-        guard let info = info(ofProcess: pid) else { return nil }
-        return ProcessFacts(tty: ttyPath(info), group: info.kp_eproc.e_pgid, ttyGroup: info.kp_eproc.e_tpgid, startedAt: startDate(info))
-    }
-
-    /// Whether the record a pid holds says its session waits on the person, read from disk now:
-    /// the store's own reading can be a second old, and a prompt may have opened since.
-    static func recordWaitsOnPerson(pid: Int32, sessions folder: String) -> Bool {
-        guard let data = FileManager.default.contents(atPath: folder + "/\(pid).json") else { return false }
-        return SessionRecords.parse(data)?.waitsOnPerson ?? false
-    }
-
     /// Reads Claude Code's own record of each live session. Only files named `<pid>.json` are opened.
     // ponytail: read on the one-second tick, a handful of small files; watch the folder if it ever shows in a profile.
     func readSessions() {
@@ -812,31 +794,17 @@ final class AgentStore: ObservableObject {
         introducedAt = introducedAt.filter { live[$0.key] == nil && readAt.timeIntervalSince($0.value) < 60 }
         // A process keeps its ancestors: an app once found is kept, and forgotten with its record.
         // One not found is looked for again, as the app may only be closed for now.
-        var found: [Int32: (startedAt: Date, app: OwnerApp, route: SendRoute)] = [:]
+        var found: [Int32: (startedAt: Date, app: OwnerApp)] = [:]
         for record in live.values {
             if let known = owned[record.pid], known.startedAt == record.startedAt {
                 found[record.pid] = known
             } else if var app = owner(record.pid) {
                 if tabs { app.tab = tab(record.pid, app) }
-                // The route's own tab lookup does not depend on the setting: it sends no Apple event.
-                let route = SendRoute.route(bundleID: Bundle(url: app.bundle)?.bundleIdentifier,
-                                            environment: { Self.environmentValue($0, ofProcess: record.pid) },
-                                            tab: { [app] in self.tab(record.pid, app) })
-                found[record.pid] = (record.startedAt, app, route)
+                found[record.pid] = (record.startedAt, app)
             }
         }
         owned = found
         owners = live.compactMapValues { found[$0.pid]?.app }
-        // An app not found is the stop hook's, and looked for again on the next read. The process
-        // carries the kernel's start time, which the tab guard compares: the record's own is a
-        // second or two later.
-        reachNow = live.compactMapValues { record in
-            processStart(record.pid).map {
-                SessionReach(process: SessionProcess(pid: record.pid, startedAt: $0),
-                             route: found[record.pid]?.route ?? .stopHook,
-                             waitingOnPerson: record.waitsOnPerson)
-            }
-        }
     }
 
     /// The record states for the transcripts they speak for, keyed like `TrackedFile.session`.
@@ -1288,10 +1256,8 @@ final class AgentStore: ObservableObject {
         let looks = roster.looks
         let missing = !FileManager.default.fileExists(atPath: root)
         let scanned = scanned
-        let reach = reachNow
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.reach != reach { self.reach = reach }
             if self.sessions != cards { self.sessions = cards }
             if self.looks != looks { self.looks = looks }
             if self.rootMissing != missing { self.rootMissing = missing }

@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import SwiftUI
 
 /// What a lead asked a sub-agent, in full, under the row that is working on it. Scrolls past

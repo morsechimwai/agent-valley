@@ -21,9 +21,9 @@ enum IslandGeometry {
     /// How long the alert stays, in seconds.
     static let alertShown: TimeInterval = 3.2
 
-    /// An alert shows only on a shut island: an open card or the welcome already says it.
-    static func shouldAlert(island: Bool, expanded: Bool, welcoming: Bool) -> Bool {
-        island && !expanded && !welcoming
+    /// An alert shows only on a shut island: an open card already says it.
+    static func shouldAlert(island: Bool, expanded: Bool) -> Bool {
+        island && !expanded
     }
 
     /// The island, when the screen says that what is cut from its top is one and not a notch, in
@@ -63,25 +63,20 @@ enum IslandGeometry {
         return centred(width: size.width, height: size.height + openRoom(apple: apple), top: apple.maxY, screen: screen, apple: apple)
     }
 
-    static func welcome(screen: CGRect, apple: CGRect) -> CGRect {
-        let size = NotchGeometry.welcomeFrame(screen: screen).size
-        return centred(width: size.width, height: size.height, top: apple.maxY, screen: screen, apple: apple)
-    }
-
     /// The frame grown upward to the top of the screen, so the pointer pushed against that edge is still over it.
     static func reach(_ frame: CGRect, screen: CGRect) -> CGRect {
         CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: screen.maxY - frame.minY)
     }
 
     /// The hover bar, the island as it stands now, and the window that holds it, each reaching the top edge.
-    static func frames(screen: CGRect, apple: CGRect, expanded: Bool, alerting: Bool, welcoming: Bool,
+    static func frames(screen: CGRect, apple: CGRect, expanded: Bool, alerting: Bool,
                        contentHeight: CGFloat) -> (bar: CGRect, island: CGRect, window: CGRect) {
         let shut = pill(screen: screen, apple: apple)
-        let card = welcoming ? welcome(screen: screen, apple: apple) : open(screen: screen, apple: apple, contentHeight: contentHeight)
-        let island = reach(welcoming || expanded ? card : alerting ? alert(screen: screen, apple: apple) : shut, screen: screen)
-        let window = welcoming || expanded ? reach(NotchGeometry.stageFrame(around: card), screen: screen) : island
+        let card = open(screen: screen, apple: apple, contentHeight: contentHeight)
+        let island = reach(expanded ? card : alerting ? alert(screen: screen, apple: apple) : shut, screen: screen)
+        let window = expanded ? reach(NotchGeometry.stageFrame(around: card), screen: screen) : island
         // The alert pill is all of it a way in, not only the pill's own area.
-        let bar = alerting && !expanded && !welcoming ? island : reach(shut, screen: screen)
+        let bar = alerting && !expanded ? island : reach(shut, screen: screen)
         return (bar, island, window)
     }
 

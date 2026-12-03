@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import CryptoKit
 import Foundation
 
@@ -8,7 +9,7 @@ enum CrewPose: Int, CaseIterable {
 
 /// The crew's faces as characters of a colour font, for Claude Code's status line and sub-agent
 /// rows. Every face is one wide character of the unassigned end of Plane 3, so every terminal
-/// gives it two cells. The cells come from `MascotView.pose`, the same ones the notch draws.
+/// gives it two cells. The cells come from `Person.posed`, the same ones the notch draws.
 enum CrewFont {
     static let family = "AgentValley Crew"
     static let fileName = "AgentValleyCrew.ttf"
@@ -184,7 +185,7 @@ enum CrewFont {
     }
 
     /// `text` with every character of the font taken out: Claude writes the tags for the terminal,
-    /// and the panel and the phone draw no such font. A badge goes with its space before the name;
+    /// and the panel draws no such font. A badge goes with its space before the name;
     /// a badge with no name after it, or an older tag (three characters, the name
     /// drawn in), becomes the name.
     static func untagged(_ text: String) -> String {
@@ -343,9 +344,9 @@ enum CrewFont {
             var cells: [[Character]]
             let opacity: Double
             switch face.pose {
-            case .working: (cells, opacity) = (MascotView.pose(face.person, status: .working, callsOut: false, blink: false, wave: 0), 1)
-            case .needsYou: (cells, opacity) = (MascotView.pose(face.person, status: .needsYou, callsOut: true, blink: false, wave: 0), 1)
-            case .done: (cells, opacity) = (MascotView.pose(face.person, status: .done, callsOut: false, blink: false, wave: 0), 0.45)
+            case .working: (cells, opacity) = (face.person.posed(status: .working, callsOut: false, blink: false, wave: 0), 1)
+            case .needsYou: (cells, opacity) = (face.person.posed(status: .needsYou, callsOut: true, blink: false, wave: 0), 1)
+            case .done: (cells, opacity) = (face.person.posed(status: .done, callsOut: false, blink: false, wave: 0), 0.45)
             }
             if let holding = face.holding {
                 cells = MascotView.hold(holding, cells, under: face.person.underEyes, tick: MascotView.stillTick)
@@ -361,7 +362,7 @@ enum CrewFont {
         // Each badge with its colours and face.
         let tags = Tag.kinds.map { kind in
             let (fill, edge) = Tag.colours(kind)
-            let face = runs(MascotView.pose(kind.person, status: .working, callsOut: false, blink: false, wave: 0), kind.person.hex)
+            let face = runs(kind.person.posed(status: .working, callsOut: false, blink: false, wave: 0), kind.person.hex)
             return "{\"codepoint\":\(Tag.text(kind).unicodeScalars.first!.value),\"fill\":\"\(String(format: "%06X", fill))\","
                 + "\"edge\":\"\(String(format: "%06X", edge))\",\"rects\":[\(face.joined(separator: ","))]}"
         }

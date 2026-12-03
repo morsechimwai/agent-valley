@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import SwiftUI
 
 /// A session folded to one line, for when the full cards would not fit the panel: its agent,

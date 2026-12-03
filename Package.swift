@@ -9,7 +9,11 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
     ],
     targets: [
-        .executableTarget(name: "AgentValley", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),
-        .testTarget(name: "AgentValleyTests", dependencies: ["AgentValley"]),
+        // The pixel crew: SwiftUI and Foundation only.
+        .target(name: "AgentValleyCrew"),
+        .executableTarget(name: "AgentValley", dependencies: ["AgentValleyCrew", .product(name: "Sparkle", package: "Sparkle")]),
+        .testTarget(name: "AgentValleyTests", dependencies: ["AgentValley", "AgentValleyCrew"],
+                    // Read through #filePath, not as resources.
+                    exclude: ["Fixtures"]),
     ]
 )

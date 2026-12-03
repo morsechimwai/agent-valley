@@ -154,27 +154,6 @@ final class AnswerServerTests: XCTestCase {
         XCTAssertEqual(received?.kind, .permission(Ask.Shown(command: "echo spike > out.txt", fields: [])))
     }
 
-    func testAStopWaitReachesOnStopAndItsReplyGoesBack() throws {
-        let answered = expectation(description: "curl got the reply")
-        var received: StopWait?
-        let server = AnswerServer(directory: folder, requestTimeout: 10, onAsk: { _, _ in }, onStop: { stop, connection in
-            received = stop
-            connection.reply(AnswerProtocol.block(reason: "go"))
-        })
-        servers.append(server)
-        try server.start()
-        let input = try JSONSerialization.data(withJSONObject: [
-            "hook_event_name": "Stop", "session_id": "s1", "transcript_path": "/r/p/s1.jsonl", "last_assistant_message": "Done.",
-        ])
-        try post(input, route: "stop-wait") { output, status in
-            XCTAssertEqual(output, #"{"decision":"block","reason":"go"}"#)
-            XCTAssertEqual(status, 0)
-            answered.fulfill()
-        }
-        wait(for: [answered], timeout: 5)
-        XCTAssertEqual(received, StopWait(session: "s1", lastMessage: "Done."))
-    }
-
     func testCrewIntroReachesItsHandler() throws {
         let answered = expectation(description: "curl got the note")
         var received: CrewIntroRequest?
@@ -295,23 +274,6 @@ final class AnswerServerTests: XCTestCase {
         XCTAssertEqual(closes, 1)
     }
 
-    // A held Stop hook counts as announced: if its process dies, the app is told.
-    func testAHeldStopWaitReportsItsHookGoing() throws {
-        let closed = expectation(description: "the held connection reported closing")
-        var hook: Process?
-        let server = AnswerServer(directory: folder, requestTimeout: 10, onAsk: { _, _ in }, onStop: { _, connection in
-            connection.onClose = { closed.fulfill() }
-            hook?.terminate()
-        })
-        servers.append(server)
-        try server.start()
-        let input = try JSONSerialization.data(withJSONObject: [
-            "hook_event_name": "Stop", "session_id": "s1", "transcript_path": "/r/p/s1.jsonl", "last_assistant_message": "Done.",
-        ])
-        hook = try post(input, route: "stop-wait") { _, _ in }
-        wait(for: [closed], timeout: 5)
-    }
-
     /// Runs `intro.sh` off the main thread, where the server answers, and hands back its output.
     private func runIntro(entrypoint: String?, pid: String? = nil) -> String? {
         var environment: [String: String] = [:]
@@ -357,46 +319,28 @@ final class AnswerServerTests: XCTestCase {
         XCTAssertEqual(pids, [42])
     }
 
-    // The Stop script asks the app only while Away is on, which the app marks with a file beside
-    // the socket. Without it the turn ends at once, whatever the app would say: a hung app never holds it.
-    func testTheStopScriptAsksOnlyWhileTheAwayFlagIsThere() throws {
-        var stops = 0
-        let server = AnswerServer(directory: folder, requestTimeout: 10, onAsk: { _, _ in }, onStop: { _, connection in
-            stops += 1
-            connection.reply(AnswerProtocol.block(reason: "go"))
-        })
-        servers.append(server)
-        try server.start()
+    // An older plugin's Stop hook (0.2.0 and 0.3.0 shipped this script) runs on in Claude Code after
+    // the app updates. It asks the app only while an `away` file is there, which no copy makes any
+    // more; one left behind gets the socket dropped. Either way the turn ends at once, with nothing said.
+    func testAnOlderPluginsStopHookEndsTheTurnAtOnce() throws {
+        try server().start()
+        let old = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/stop-0.3.0.sh")
         let input = #"{"hook_event_name":"Stop","transcript_path":"/r/p/s1.jsonl","last_assistant_message":"Done."}"#
-        for (flagged, expected) in [(false, ""), (true, #"{"decision":"block","reason":"go"}"#)] {
+        for flagged in [false, true] {
             if flagged { FileManager.default.createFile(atPath: folder.appendingPathComponent("away").path, contents: nil) }
             let done = expectation(description: "the script finished")
+            let started = Date()
             DispatchQueue.global().async { [home] in
-                let result = try? runHookScript(PluginTests.stopScript, home: home!, input: input)
+                let result = try? runHookScript(old, home: home!, input: input)
                 DispatchQueue.main.async {
-                    XCTAssertEqual(result?.output, expected, "flag: \(flagged)")
+                    XCTAssertEqual(result?.output, "", "flag: \(flagged)")
                     XCTAssertEqual(result?.status, 0)
                     done.fulfill()
                 }
             }
             wait(for: [done], timeout: 5)
+            XCTAssertLessThan(Date().timeIntervalSince(started), 2, "flag: \(flagged)")
         }
-        XCTAssertEqual(stops, 1)
-    }
-
-    func testAStopWaitThatIsNotAStopGetsNoReply() throws {
-        var stops = 0
-        let server = AnswerServer(directory: folder, requestTimeout: 10, onAsk: { _, _ in }, onStop: { _, _ in stops += 1 })
-        servers.append(server)
-        try server.start()
-        let dropped = expectation(description: "closed with nothing")
-        try post(Data(#"{"session_id":"s1"}"#.utf8), route: "stop-wait") { output, status in
-            XCTAssertEqual(output, "")
-            XCTAssertNotEqual(status, 0)
-            dropped.fulfill()
-        }
-        wait(for: [dropped], timeout: 5)
-        XCTAssertEqual(stops, 0)
     }
 
     // MARK: what is not a request

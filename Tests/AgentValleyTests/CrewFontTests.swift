@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import CoreText
 import XCTest
 @testable import AgentValley
@@ -130,7 +131,7 @@ final class CrewFontTests: XCTestCase {
             let hex = try XCTUnwrap(UInt32(rect[3] as! String, radix: 16))
             for x in x0..<x1 { grid[y][x] = hex }
         }
-        let cells = MascotView.pose(.afro, status: .needsYou, callsOut: true, blink: false, wave: 0)
+        let cells = Person.afro.posed(status: .needsYou, callsOut: true, blink: false, wave: 0)
         XCTAssertEqual(grid, cells.map { $0.map(Person.afro.hex) })
         XCTAssertEqual(try face(0x3F005)["opacity"] as? Double, 0.45)
 
@@ -140,7 +141,7 @@ final class CrewFontTests: XCTestCase {
             let x0 = rect[0] as! Int, x1 = rect[1] as! Int, y = rect[2] as! Int
             for x in x0..<x1 { grid[y][x] = try XCTUnwrap(UInt32(rect[3] as! String, radix: 16)) }
         }
-        let working = MascotView.pose(.afro, status: .working, callsOut: false, blink: false, wave: 0)
+        let working = Person.afro.posed(status: .working, callsOut: false, blink: false, wave: 0)
         let held = MascotView.hold(.searching, working, under: Person.afro.underEyes, tick: MascotView.stillTick)
         XCTAssertEqual(grid, held.map { $0.map(Person.afro.hex) })
 

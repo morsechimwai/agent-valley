@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import SwiftUI
 
 /// The pixel lines inside a card, from the session's own agent down to each sub-agent: two

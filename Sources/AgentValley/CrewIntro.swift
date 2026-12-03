@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import Foundation
 
 /// What the plugin's SessionStart and SubagentStart hooks hand Claude: which of the crew the notch

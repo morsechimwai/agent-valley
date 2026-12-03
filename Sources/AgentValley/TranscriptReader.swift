@@ -1,9 +1,5 @@
+import AgentValleyCrew
 import Foundation
-
-enum AgentStatus: Equatable {
-    /// `needsYou`: a question, a plan or a permission prompt is on screen waiting for the person.
-    case working, quiet, needsYou, done
-}
 
 /// One task of a session's task list, as Claude Code draws it under its spinner.
 struct TaskItem: Equatable {
@@ -103,6 +99,7 @@ struct AgentInfo: Equatable {
     /// The session's task list in the order the tasks were made, as TaskCreate, TaskUpdate and
     /// TodoWrite wrote it.
     var tasks: [TaskItem] = []
+
     /// Changes what is given of a task, or adds it at the end while the list has room.
     mutating func setTask(_ id: String, status: String? = nil, subject: String? = nil) {
         if let i = tasks.firstIndex(where: { $0.id == id }) {

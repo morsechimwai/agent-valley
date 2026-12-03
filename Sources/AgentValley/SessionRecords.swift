@@ -18,10 +18,6 @@ struct SessionRecord: Equatable {
     var startedAt: Date
     /// nil for a status this app does not know yet: the session is still open, what it does is not said.
     var state: SessionState?
-
-    /// Whether the session is taken to wait on the person. A status not known yet may hide a
-    /// prompt: nothing is typed into it.
-    var waitsOnPerson: Bool { state.map { $0.activity == .waiting } ?? true }
 }
 
 /// Reads the records Claude Code keeps of its own live sessions. Claude Code documents none of

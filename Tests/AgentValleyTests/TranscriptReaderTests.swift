@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import XCTest
 @testable import AgentValley
 
@@ -32,19 +33,21 @@ final class TranscriptReaderTests: XCTestCase {
         #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"w","name":"TodoWrite","input":{"todos":\#(json)}}]}}"#
     }
 
-    /// Done and all.
-    private func done(_ info: AgentInfo) -> [Int] { [info.tasks.filter(\.done).count, info.tasks.count] }
-
     private func apply(_ lines: [String], to info: inout AgentInfo) {
         for line in lines { TranscriptReader.apply(line: Data(line.utf8), to: &info) }
+    }
+
+    /// Done, then all.
+    private func count(_ info: AgentInfo) -> [Int] {
+        [info.tasks.filter(\.done).count, info.tasks.count]
     }
 
     func testTaskCreateAndUpdateCountProgress() {
         var info = AgentInfo()
         apply(create(1) + create(2) + create(3) + [update("1", "completed"), update("2", "in_progress")], to: &info)
-        XCTAssertEqual(done(info), [1, 3])
+        XCTAssertEqual(count(info), [1, 3])
         apply([update("3", "deleted")], to: &info)
-        XCTAssertEqual(done(info), [1, 2])
+        XCTAssertEqual(count(info), [1, 2])
     }
 
     func testTheTaskListKeepsWhatEachTaskIsInOrder() {
@@ -63,7 +66,7 @@ final class TranscriptReaderTests: XCTestCase {
     func testTodoWriteReplacesTheList() {
         var info = AgentInfo()
         apply([todos(#"[{"content":"a","status":"completed"},{"content":"b","status":"in_progress"},{"content":"c","status":"pending"}]"#)], to: &info)
-        XCTAssertEqual(done(info), [1, 3])
+        XCTAssertEqual(count(info), [1, 3])
         apply([todos("[]")], to: &info)
         XCTAssertTrue(info.tasks.isEmpty)
     }
@@ -71,11 +74,11 @@ final class TranscriptReaderTests: XCTestCase {
     func testOddTaskInputStaysBounded() {
         var info = AgentInfo()
         apply([update("9", "completed")], to: &info)
-        XCTAssertEqual(done(info), [1, 1])
+        XCTAssertEqual(count(info), [1, 1])
         apply([update("8", "blocked")], to: &info)
-        XCTAssertEqual(done(info), [1, 2])
+        XCTAssertEqual(count(info), [1, 2])
         apply([todos(#""x""#)], to: &info)
-        XCTAssertEqual(done(info), [1, 2])
+        XCTAssertEqual(count(info), [1, 2])
         var many = AgentInfo()
         for n in 1...300 { apply(create(n), to: &many) }
         XCTAssertEqual(many.tasks.count, 200)
@@ -114,9 +117,12 @@ final class TranscriptReaderTests: XCTestCase {
         XCTAssertEqual(TranscriptReader.elapsed(of: info, lastActivity: date("2026-10-12T03:00:00.000Z"), now: now, session: .busy), 120)
     }
 
-    /// The name tags Claude writes are the terminal's: the panel shows the names.
-    func testNameTagsReadAsNames() {
-        let tagged = read(#"{"type":"assistant","message":{"id":"m","stop_reason":"end_turn","content":[{"type":"text","text":"\#(CrewFont.Tag.text(.general)) is back. Next, \#(CrewFont.Tag.text(.explore))."}]}}"#)
+    func testNameTagsReadAsTheCrewsNames() {
+        func said(_ text: String) -> String {
+            #"{"type":"assistant","message":{"id":"m","stop_reason":"end_turn","content":[{"type":"text","text":"\#(text)"}]}}"#
+        }
+        // The name tags Claude writes are the terminal's: the panel shows the names.
+        let tagged = read(said("\(CrewFont.Tag.text(.general)) is back. Next, \(CrewFont.Tag.text(.explore))."))
         XCTAssertEqual(tagged.thought, "Felix is back. Next, Faye.")
         XCTAssertEqual(tagged.handedBack, "**Felix** is back. Next, **Faye**.")
     }

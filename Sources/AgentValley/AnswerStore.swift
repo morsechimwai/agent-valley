@@ -16,7 +16,8 @@ final class AnswerStore: ObservableObject {
         /// here answers it any more: that is done in the terminal.
         var hidden = false
         /// Its hook was let go, so the terminal asks: a sub-agent's request put away, or one the
-        /// panel cannot answer. It stays, put away, until the transcript shows it answered.
+        /// panel cannot answer, which goes at once. It stays, put away, until the transcript
+        /// shows it answered.
         var released = false
     }
 
@@ -75,8 +76,6 @@ final class AnswerStore: ObservableObject {
     private var server: AnswerServer?
     private var replies: [UUID: (Data?) -> Bool] = [:]
 
-    /// Where a Stop hook goes. Unset, it is answered with nothing at once and Claude ends its turn.
-    var onStop: ((StopWait, AnswerConnection) -> Void)?
     /// Where a SessionStart or SubagentStart hook asking for its name goes. Unset, it gets none.
     var onIntro: ((CrewIntroRequest, AnswerConnection) -> Void)?
 
@@ -108,9 +107,6 @@ final class AnswerStore: ObservableObject {
             guard let self else { connection.reply(nil); return }
             let id = self.add(ask) { connection.reply($0) }
             connection.onClose = { [weak self] in self?.withdraw(id) }
-        } onStop: { [weak self] stop, connection in
-            guard let handler = self?.onStop else { connection.reply(nil); return }
-            handler(stop, connection)
         } onIntro: { [weak self] request, connection in
             guard let handler = self?.onIntro else { connection.reply(nil); return }
             handler(request, connection)
@@ -265,15 +261,17 @@ final class AnswerStore: ObservableObject {
         finish(id, with: nil)
     }
 
-    private func finish(_ id: UUID, with body: Data?, outcome: Outcome? = nil) {
-        guard let reply = replies.removeValue(forKey: id) else { return }
+    /// Says whether the hook took what it was handed.
+    @discardableResult
+    private func finish(_ id: UUID, with body: Data?, outcome: Outcome? = nil) -> Bool {
+        guard let reply = replies.removeValue(forKey: id) else { return false }
         movedAt[id] = nil
         let item = pending.first { $0.id == id }
         pending.removeAll { $0.id == id }
         // Whatever stood below moves up into this request's place.
         changedAt = now()
         let delivered = reply(body)
-        guard var outcome, let item else { return }
+        guard var outcome, let item else { return delivered }
         // An answer the hook never took did not count, and the request must not vanish as if it
         // had: the terminal is still the one asking, and the line says so.
         if case .answered = outcome, !delivered { outcome = .notTaken }
@@ -282,6 +280,7 @@ final class AnswerStore: ObservableObject {
         settled.removeAll { $0.session == item.ask.session && $0.row == item.row && $0.outcome != .notTaken }
         settled.append(Settled(id: id, session: item.ask.session, row: item.row, outcome: outcome, tool: item.ask.toolTitle, until: now().addingTimeInterval(Self.settledFor)))
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settledFor + 0.05) { [weak self] in self?.dropSettled() }
+        return delivered
     }
 
     /// The name of a card's transcript file: what a request's `session` is compared with.

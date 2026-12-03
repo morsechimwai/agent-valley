@@ -30,7 +30,6 @@
 #     weekly           a plan with no 5-hour limit: the ring on the bar is the weekly one
 #     payperuse        an API-key, Bedrock or Vertex login: today's spend on the bar, the row and settings
 #     island           a Mac with an island instead of the notch: the notch, then the island shut, alerting and open
-#     away             the Away button on, the yellow band, and a phone message that was not sent
 #     motion           frames of the crew lines moving: a sub-agent starts, then one finishes.
 #                      Slow, so only when named. Also motion.mp4 and motion.gif out of the frames.
 #     island-motion    the island shut, its alert, shut, open, shut, 30 frames a second. Slow, so only when
@@ -42,7 +41,7 @@ ROOT="/Users/Shared/pt"
 FAKE_HOME="$ROOT/pictures"
 OUT="$PWD/build/pictures"
 SCENES=("$@")
-[ ${#SCENES[@]} -gt 0 ] || SCENES=(list shut roomy handback crew status keys idle intro legend settings request reader oldcopy update heard tokens history history-project fishing fishing-week weekly island away)
+[ ${#SCENES[@]} -gt 0 ] || SCENES=(list shut roomy handback crew status keys idle intro legend settings request reader oldcopy update heard tokens history history-project fishing fishing-week weekly island)
 
 # Every account on this Mac can write to /Users/Shared, so ROOT has to be this user's own
 # folder, closed to the others, before anything under it is removed: were it a link someone

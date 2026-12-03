@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import AppKit
 import AVFoundation
 import XCTest
@@ -201,9 +202,12 @@ final class SoundTests: XCTestCase {
             .appendingPathComponent("../../sounds/crew/sunny-done-long-2.m4a").standardized
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("louder-test-\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: copy) }
-        let started = Date()
+        // This thread's CPU time, not the clock's: with the Mac busy elsewhere the clock read
+        // 0.56 s for the same work (2026-12-03).
+        let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         XCTAssertTrue(SoundPlayer.boost(url, volume: 1.25, into: copy))
-        XCTAssertLessThan(Date().timeIntervalSince(started), 0.3)
+        let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started) / 1e9
+        XCTAssertLessThan(seconds, 0.3, "\(seconds) s")
         func read(_ url: URL) throws -> (peak: Float, frames: AVAudioFramePosition) {
             let file = try AVAudioFile(forReading: url)
             let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))

@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import SwiftUI
 
 /// The island's alert pill: who has just started to wait, either side of the camera, and on what

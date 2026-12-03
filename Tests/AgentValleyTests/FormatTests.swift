@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import AppKit
 import SwiftUI
 import XCTest
@@ -361,6 +362,9 @@ final class FormatTests: XCTestCase {
     func testASettledRequestSaysHowItEnded() {
         XCTAssertEqual(Format.settled(.answered(.allow)), "Allowed once")
         XCTAssertEqual(Format.settled(.answered(.deny)), "Denied")
+        XCTAssertEqual(Format.settled(.answered(.allow), tool: "ExitPlanMode"), "Approved")
+        XCTAssertEqual(Format.settled(.answered(.deny), tool: "ExitPlanMode"), "Kept planning")
+        XCTAssertEqual(Format.settled(.answered(.allow), tool: "Bash"), "Allowed once")
         // The option's label is the request's text: beside the app's word, never inside it.
         XCTAssertEqual(Format.settled(.answered(.option("Red"))), "Answered")
         XCTAssertEqual(Format.settledDetail(.answered(.option("Red")), tool: "AskUserQuestion"), "Red")
@@ -643,7 +647,7 @@ final class FormatTests: XCTestCase {
     // Nine of thirteen testers stopped at the bare command. Before it now stands what the plugin
     // does, a button that runs it when pressed, and the one step left after.
     func testTheInstallCommandComesWithWhatItDoesAndWhatToDo() {
-        XCTAssertEqual(Format.pluginWhat, "The plugin is inside this app, and installing it points Claude Code at it. It adds hooks to Claude Code: each permission prompt and question is handed to this app, each new session and sub-agent learns which of us it is, and while you're Away with your phone paired, a finished turn waits here for your next message. All on this Mac only. With the app closed or this switch off, Claude Code asks in the terminal and ends its turns as before.")
+        XCTAssertEqual(Format.pluginWhat, "The plugin is inside this app, and installing it points Claude Code at it. It adds hooks to Claude Code: each permission prompt and question is handed to this app, and each new session and sub-agent learns which of us it is. All on this Mac only. With the app closed or this switch off, Claude Code asks in the terminal as before.")
         // Crew names ride on the same socket, and only a new session hears them.
         XCTAssertEqual(Format.crewNamesCaption, "Your sessions hand work to Judy, Faye and Felix by name and get it back the same way. Needs Answer from the notch. Starts with the next session you open.")
         // The tags say what copying does to them, and that a terminal opened before the font shows none.
@@ -677,20 +681,13 @@ final class FormatTests: XCTestCase {
     func testWhatIsSaidOfThePluginIsWhatItDoes() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("plugin/notch-answers")
         let hooks = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("hooks/hooks.json"))) as? [String: Any])
-        // Permission requests, Stop, and the two starts that ask for names, each with its one script.
+        // Permission requests and the two starts that ask for names, each with its one script.
         let events = try XCTUnwrap(hooks["hooks"] as? [String: Any])
-        XCTAssertEqual(Set(events.keys), ["PermissionRequest", "Stop", "SessionStart", "SubagentStart"])
-        for name in ["ask.sh", "stop.sh", "intro.sh"] {
+        XCTAssertEqual(Set(events.keys), ["PermissionRequest", "SessionStart", "SubagentStart"])
+        for name in ["ask.sh", "intro.sh"] {
             let script = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
             // To this app's own socket on this Mac, and to no address on a network.
-            if name == "stop.sh" {
-                XCTAssertTrue(script.contains(#"DIR="$HOME/Library/Application Support/AgentValley""#), name)
-                XCTAssertTrue(script.contains(#"SOCK="$DIR/answers.sock""#), name)
-                // "while you're Away": with no flag from the app, the turn ends as before.
-                XCTAssertTrue(script.contains(#"[ -e "$DIR/away" ] || exit 0"#), name)
-            } else {
-                XCTAssertTrue(script.contains(#"SOCK="$HOME/Library/Application Support/AgentValley/answers.sock""#), name)
-            }
+            XCTAssertTrue(script.contains(#"SOCK="$HOME/Library/Application Support/AgentValley/answers.sock""#), name)
             XCTAssertTrue(script.contains(#"--unix-socket "$SOCK""#), name)
             XCTAssertEqual(script.components(separatedBy: "http").count - 1, 1, "\(name): one address, the one spoken over the socket")
             // With no socket there, as when the app is closed or the switch is off, it says nothing.
@@ -890,6 +887,29 @@ final class FormatTests: XCTestCase {
         }
     }
 
+    // A folded session shows the step of whichever row moved last and is not finished: while the
+    // lead waits on its helpers its own step is only "> Agent ...", which names no file.
+    func testASessionShowsTheStepOfItsLatestUnfinishedRow() {
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        func row(_ id: String, _ status: AgentStatus, _ step: String, _ at: Date?) -> AgentRow {
+            var info = AgentInfo()
+            info.lastStep = step
+            info.openTools = [OpenTool(id: "t", tool: "Edit", input: [:])]
+            info.lastActivity = at
+            return AgentRow(id: id, info: info, status: status, elapsed: 0)
+        }
+        let card = SessionCard(id: "s", project: "shop", branch: "", main: row("m", .working, "Agent Write cart tests", t.addingTimeInterval(-30)),
+                               agents: [row("a", .working, "Edit Cart.tsx", t.addingTimeInterval(-5)), row("b", .done, "Read x", t.addingTimeInterval(-1))],
+                               startedAt: t)
+        XCTAssertEqual(Format.sessionStep(card), "> Edit Cart.tsx")
+    }
+
+    func testASessionWithNoStepShowsNone() {
+        let cardWithEmptySteps = SessionCard(id: "s", project: "shop", branch: "", main: AgentRow(id: "m", info: AgentInfo(), status: .working, elapsed: 0),
+                                             agents: [], startedAt: Date())
+        XCTAssertNil(Format.sessionStep(cardWithEmptySteps))
+    }
+
     // MARK: Background jobs
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -937,29 +957,6 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(Format.cardStatus(behind), "1 working")
         var waiting = card(main: .needsYou); waiting.jobs = [job(.shell)]
         XCTAssertEqual(Format.cardStatus(waiting), "needs you")
-    }
-
-    // A folded session shows the step of whichever row moved last and is not finished: while the
-    // lead waits on its helpers its own step is only "> Agent ...", which names no file.
-    func testASessionShowsTheStepOfItsLatestUnfinishedRow() {
-        let t = Date(timeIntervalSince1970: 1_000_000)
-        func row(_ id: String, _ status: AgentStatus, _ step: String, _ at: Date?) -> AgentRow {
-            var info = AgentInfo()
-            info.lastStep = step
-            info.openTools = [OpenTool(id: "t", tool: "Edit", input: [:])]
-            info.lastActivity = at
-            return AgentRow(id: id, info: info, status: status, elapsed: 0)
-        }
-        let card = SessionCard(id: "s", project: "shop", branch: "", main: row("m", .working, "Agent Write cart tests", t.addingTimeInterval(-30)),
-                               agents: [row("a", .working, "Edit Cart.tsx", t.addingTimeInterval(-5)), row("b", .done, "Read x", t.addingTimeInterval(-1))],
-                               startedAt: t)
-        XCTAssertEqual(Format.sessionStep(card), "> Edit Cart.tsx")
-    }
-
-    func testASessionWithNoStepShowsNone() {
-        let cardWithEmptySteps = SessionCard(id: "s", project: "shop", branch: "", main: AgentRow(id: "m", info: AgentInfo(), status: .working, elapsed: 0),
-                                             agents: [], startedAt: Date())
-        XCTAssertNil(Format.sessionStep(cardWithEmptySteps))
     }
 
     func testAHandBackIsSaidByWhoBroughtIt() {

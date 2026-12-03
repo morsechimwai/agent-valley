@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import Foundation
 
 /// The text Claude Code's terminal shows under the prompt: the lead's face, model and plan, then

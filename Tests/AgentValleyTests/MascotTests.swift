@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import XCTest
 @testable import AgentValley
 
@@ -5,7 +6,7 @@ final class MascotTests: XCTestCase {
     private let everyone: [MascotKind] = Person.leads.indices.map { .lead(LeadLook(face: $0)) } + [.general, .explore, .plan, .other(shirt: 0)]
 
     private func pose(_ kind: MascotKind, _ status: AgentStatus, callsOut: Bool = false, blink: Bool = false, wave: Int = 0) -> [String] {
-        MascotView.pose(kind.person, status: status, callsOut: callsOut, blink: blink, wave: wave).map { String($0) }
+        kind.person.posed(status: status, callsOut: callsOut, blink: blink, wave: wave).map { String($0) }
     }
 
     private func eyes(_ rows: [String]) -> [[Int]] {
@@ -145,16 +146,16 @@ final class MascotTests: XCTestCase {
 
     // Under Reduce Motion nothing moves, so the three states must differ while standing still.
     func testWorkingQuietAndDoneLookDifferentWithoutMotion() {
-        XCTAssertFalse(MascotView.fade(.working) == MascotView.fade(.quiet))
-        XCTAssertFalse(MascotView.fade(.working) == MascotView.fade(.done))
-        XCTAssertFalse(MascotView.fade(.quiet) == MascotView.fade(.done))
+        XCTAssertFalse(Person.fade(.working) == Person.fade(.quiet))
+        XCTAssertFalse(Person.fade(.working) == Person.fade(.done))
+        XCTAssertFalse(Person.fade(.quiet) == Person.fade(.done))
         // Done keeps its own colours, faint: who it was still shows.
-        XCTAssertEqual(MascotView.fade(.done), 0.4)
+        XCTAssertEqual(Person.fade(.done), 0.4)
     }
 
     // An agent with a question up is not stalled or broken: unfaded, standing still, flagged.
     func testAMascotThatNeedsThePersonIsFlaggedNotDimmed() {
-        XCTAssertTrue(MascotView.fade(.needsYou) == MascotView.fade(.working))
+        XCTAssertTrue(Person.fade(.needsYou) == Person.fade(.working))
         XCTAssertFalse(MascotView.animates(.needsYou, reduceMotion: false))
         // Red is kept for the one state that is certain to need the person; quiet may or may not.
         XCTAssertEqual([AgentStatus.working, .quiet, .needsYou, .done].map(MascotFlag.init(status:)), [nil, .quiet, .needsYou, nil])
@@ -215,7 +216,7 @@ final class MascotTests: XCTestCase {
     func testEveryThingInHandFitsEveryFaceAndMoves() {
         for kind in everyone {
             let person = kind.person
-            let bare = MascotView.pose(person, status: .working, callsOut: false, blink: false, wave: 0)
+            let bare = person.posed(status: .working, callsOut: false, blink: false, wave: 0)
             for activity in Activity.allCases {
                 let frames = (0..<8).map { MascotView.hold(activity, bare, under: person.underEyes, tick: $0) }
                 for cells in frames {

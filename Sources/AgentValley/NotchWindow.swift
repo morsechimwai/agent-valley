@@ -74,12 +74,6 @@ enum NotchGeometry {
         frame.insetBy(dx: -1, dy: -1).contains(cursor)
     }
 
-    /// The welcome's island: a square as wide as the open panel, smaller on a screen too short for that.
-    static func welcomeFrame(screen: CGRect) -> CGRect {
-        let side = min(expandedWidth, screen.width, screen.height * maxHeightRatio)
-        return CGRect(x: screen.midX - side / 2, y: screen.maxY - side, width: side, height: side)
-    }
-
     static func collapsedFrame(screen: CGRect, notchWidth: CGFloat, barHeight: CGFloat) -> CGRect {
         let width = min(notchWidth + wing * 2, screen.width)
         return CGRect(x: screen.midX - width / 2, y: screen.maxY - barHeight, width: width, height: barHeight)
@@ -543,8 +537,7 @@ final class NotchWindowController: NSObject {
     /// Takes the panel back from the settings to the agents some time after it has shut.
     private var leaveSettings: DispatchWorkItem?
 
-    init(store: AgentStore, settings: Settings, limits: PlanLimitsClient, answers: AnswerStore, sound: SoundPlayer, usage: UsageLedger, updates: Updates,
-         away: AwayWatch = AwayWatch(desk: StopDesk(), lastInput: { .distantPast }), desk: StopDesk = StopDesk()) {
+    init(store: AgentStore, settings: Settings, limits: PlanLimitsClient, answers: AnswerStore, sound: SoundPlayer, usage: UsageLedger, updates: Updates) {
         self.limits = limits
         self.answers = answers
         self.store = store
@@ -593,7 +586,7 @@ final class NotchWindowController: NSObject {
         // This app is never the active one, and its buttons' only explanations are their tooltips.
         panel.allowsToolTipsWhenApplicationIsInactive = true
 
-        let host = NSHostingView(rootView: PanelView(store: store, state: state, settings: settings, limits: limits, answers: answers, sound: sound, usage: usage, updates: updates, away: away, desk: desk))
+        let host = NSHostingView(rootView: PanelView(store: store, state: state, settings: settings, limits: limits, answers: answers, sound: sound, usage: usage, updates: updates))
         host.sizingOptions = []
         host.translatesAutoresizingMaskIntoConstraints = false
         let container = HoverView()
@@ -670,7 +663,7 @@ final class NotchWindowController: NSObject {
 
     /// Shows the alert pill for `IslandGeometry.alertShown`; a newer alert starts the time over.
     private func alert() {
-        guard IslandGeometry.shouldAlert(island: state.appleIsland != nil, expanded: isExpanded, welcoming: false) else { return }
+        guard IslandGeometry.shouldAlert(island: state.appleIsland != nil, expanded: isExpanded) else { return }
         alertEnd?.cancel()
         isAlerting = true
         layout()
@@ -868,7 +861,7 @@ final class NotchWindowController: NSObject {
         let target: CGRect
         if let apple {
             let frames = IslandGeometry.frames(screen: screen.frame, apple: apple, expanded: isExpanded, alerting: isAlerting,
-                                               welcoming: false, contentHeight: state.contentHeight)
+                                               contentHeight: state.contentHeight)
             barFrame = frames.bar
             islandFrame = frames.island
             target = frames.window

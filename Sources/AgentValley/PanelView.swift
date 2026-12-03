@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import AppKit
 import Combine
 import SwiftUI
@@ -448,10 +449,11 @@ enum Format {
     static let notShown = "not shown"
 
     /// What stands for a moment where a request was, once it has ended.
-    static func settled(_ outcome: AnswerStore.Outcome) -> String {
+    static func settled(_ outcome: AnswerStore.Outcome, tool: String = "") -> String {
+        let plan = tool == "ExitPlanMode"
         switch outcome {
-        case .answered(.allow): return "Allowed once"
-        case .answered(.deny): return "Denied"
+        case .answered(.allow): return plan ? "Approved" : "Allowed once"
+        case .answered(.deny): return plan ? "Kept planning" : "Denied"
         case .answered(.option): return "Answered"
         // Skip sends word to Claude Code, where Hide sends none: the two looked alike.
         case .answered(.skip): return "Skipped. Claude Code was told."
@@ -718,11 +720,6 @@ enum Format {
     static let moveMessage = "Out here we can't update ourselves, and the plugin loses track of us when you quit."
     static let moveButton = "Move to Applications"
     static let notNow = "Not now"
-    static let awayHelpOff = "Going away? Claude waits for your phone when it finishes."
-    static let awayHelpOn = "Away. Click when you're back."
-    static let awayBandTitle = "Away. Your phone has it."
-    static let awayBandNote = "Touch the Mac when you're back."
-    static let leftOverTitle = "From your phone, not sent:"
     static let pluginLostLine = "Allow and Deny can't find us anymore."
     static let pluginLostFix = "Fix it"
     static let pluginLostNote = "The plugin still points at a copy of us that's gone. Run this once more."
@@ -761,7 +758,7 @@ enum Format {
     /// asks them to run a command it does not run itself, so it owes them what the command
     /// does: nine of thirteen testers stopped at a bare command, and the one who came to check
     /// what the app touches found nothing said. Only what `plugin/` does.
-    static let pluginWhat = "The plugin is inside this app, and installing it points Claude Code at it. It adds hooks to Claude Code: each permission prompt and question is handed to this app, each new session and sub-agent learns which of us it is, and while you're Away with your phone paired, a finished turn waits here for your next message. All on this Mac only. With the app closed or this switch off, Claude Code asks in the terminal and ends its turns as before."
+    static let pluginWhat = "The plugin is inside this app, and installing it points Claude Code at it. It adds hooks to Claude Code: each permission prompt and question is handed to this app, and each new session and sub-agent learns which of us it is. All on this Mac only. With the app closed or this switch off, Claude Code asks in the terminal as before."
     /// Under the button: what it runs, which can also be pasted by hand. Then the one step left.
     /// The button since 2026-10-26: nine of thirteen testers stopped at the command alone.
     static let installSteps = (
@@ -899,9 +896,35 @@ enum Format {
         return statusLabel(main.status, isMain: true, quietFor: main.quietFor)
     }
 
+    /// The red badge beside "needs you": how long the row has waited, from the first second,
+    /// on the clock a working row keeps. Nil for a row not waiting on the person.
+    static func waited(_ row: AgentRow?) -> String? {
+        guard let row, row.status == .needsYou else { return nil }
+        return elapsed(row.quietFor)
+    }
+
     /// The island alert's second line: whose work waits, then its last step when it has one.
     static func alertLine(name: String, step: String) -> String {
         step.isEmpty ? name : "\(name) · \(step)"
+    }
+
+    /// A wait read out: "4m" is read as four metres.
+    static func waitedAloud(_ seconds: TimeInterval) -> String {
+        func count(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
+        let total = Int(seconds)
+        if total < 60 { return "waiting \(count(total, "second"))" }
+        let minutes = total / 60
+        if minutes < 60 { return "waiting \(count(minutes, "minute"))" }
+        let hours = "waiting \(count(minutes / 60, "hour"))"
+        return minutes % 60 == 0 ? hours : "\(hours) \(count(minutes % 60, "minute"))"
+    }
+
+    /// The longest wait on the bar, where the ring stands: whole minutes from the first, so
+    /// nothing at the top of the screen ticks every second, and short enough for the wing.
+    static func barWait(_ seconds: TimeInterval?) -> String? {
+        guard let seconds, seconds >= 60 else { return nil }
+        let minutes = Int(seconds) / 60
+        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h"
     }
 
     /// "1 shell, 2 monitors running": how many of each kind, as Claude Code counts them.
@@ -936,32 +959,6 @@ enum Format {
     /// Not "N done": the book under the lead says that of its finished sub-agents.
     static func tasksDone(_ count: Int) -> String { count == 1 ? "1 task done" : "\(count) tasks done" }
 
-    /// The red badge beside "needs you": how long the row has waited, from the first second,
-    /// on the clock a working row keeps. Nil for a row not waiting on the person.
-    static func waited(_ row: AgentRow?) -> String? {
-        guard let row, row.status == .needsYou else { return nil }
-        return elapsed(row.quietFor)
-    }
-
-    /// A wait read out: "4m" is read as four metres.
-    static func waitedAloud(_ seconds: TimeInterval) -> String {
-        func count(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
-        let total = Int(seconds)
-        if total < 60 { return "waiting \(count(total, "second"))" }
-        let minutes = total / 60
-        if minutes < 60 { return "waiting \(count(minutes, "minute"))" }
-        let hours = "waiting \(count(minutes / 60, "hour"))"
-        return minutes % 60 == 0 ? hours : "\(hours) \(count(minutes % 60, "minute"))"
-    }
-
-    /// The longest wait on the bar, where the ring stands: whole minutes from the first, so
-    /// nothing at the top of the screen ticks every second, and short enough for the wing.
-    static func barWait(_ seconds: TimeInterval?) -> String? {
-        guard let seconds, seconds >= 60 else { return nil }
-        let minutes = Int(seconds) / 60
-        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h"
-    }
-
     /// The word shown in place of progress, or nil while the agent is working.
     static func statusLabel(_ status: AgentStatus, isMain: Bool, quietFor: TimeInterval = 0) -> String? {
         switch status {
@@ -990,9 +987,6 @@ struct PanelView: View {
     let sound: SoundPlayer
     @ObservedObject var usage: UsageLedger
     @ObservedObject var updates: Updates
-    /// Away mode and the phone's messages left over. The defaults are an Away that is never shown.
-    @ObservedObject var away = AwayWatch(desk: StopDesk(), lastInput: { .distantPast })
-    @ObservedObject var desk = StopDesk()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whether the list has been scrolled to its end, where nothing more waits below.
     @State private var atEnd = false
@@ -1563,10 +1557,6 @@ struct PanelView: View {
                 // Asleep in the quiet hours, so that a silent night is not taken for a switch
                 // that does nothing.
                 let quiet = settings.sounds && sound.quiet(at: Date())
-                // Only where a phone could answer for a session: the buttons below it are always there.
-                if away.buttonShown {
-                    AwayPill(on: away.mode.on) { away.toggleFromPanel() }
-                }
                 Button { settings.sounds.toggle() } label: {
                     Image(systemName: Format.soundSymbol(on: settings.sounds, quiet: quiet)).font(.system(size: 11))
                         .frame(width: 26, height: 26).contentShape(Rectangle()).hoverFill()
@@ -1895,14 +1885,6 @@ struct PanelView: View {
         // keeps it: the new row is hidden from its first frame, and the finished one held.
         let fresh = CrewTree.pulses(old: seen, new: crew, open: state.expanded, reduced: motion.reduced, leftOut: leftOut)
         return VStack(alignment: .leading, spacing: 10) {
-            if away.mode.on {
-                AwayBand().modifier(Reveal(shown: state.expanded, index: 0, motion: motion))
-            }
-            // Phone messages that did not go, whether or not the button shows.
-            ForEach(desk.leftOver) { item in
-                LeftOverRow(item: item) { desk.dismiss(item.id) }
-                    .modifier(Reveal(shown: state.expanded, index: 0, motion: motion))
-            }
             if asking {
                 HeardBox(thanked: heardThanks, pick: { choice in
                     settings.heardFrom = choice
@@ -2623,72 +2605,8 @@ struct UsageBars: View {
     }
 }
 
-/// Away in the top bar: a grey outline when off, Away's yellow when on.
-struct AwayPill: View {
-    let on: Bool
-    let toggle: () -> Void
-
-    var body: some View {
-        Button(action: toggle) {
-            Text(verbatim: "Away").font(.system(size: 11, weight: .semibold))
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .foregroundStyle(on ? Color.black : .white.opacity(0.6))
-                .background(Capsule().fill(on ? Color(red: 1, green: 0.839, blue: 0.039) : .clear))
-                .overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.35), lineWidth: 1))
-                .frame(height: 26).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(on ? Format.awayHelpOn : Format.awayHelpOff)
-        .accessibilityLabel(Text(verbatim: "Away"))
-        .accessibilityValue(Text(verbatim: on ? "On" : "Off"))
-    }
-}
-
-/// Said under the summary line while Away is on.
-struct AwayBand: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: Format.awayBandTitle).bold()
-            Text(verbatim: Format.awayBandNote)
-        }
-        .foregroundStyle(.black)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Color(red: 1, green: 0.839, blue: 0.039), in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// A phone message that did not reach its session: kept to copy, then dismissed. Plain text, never Markdown.
-struct LeftOverRow: View {
-    let item: LeftOver
-    let dismiss: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: Format.leftOverTitle).foregroundStyle(.white.opacity(0.6))
-            Text(verbatim: item.text).lineLimit(4).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(item.text, forType: .string)
-                }
-                Button("Dismiss", action: dismiss)
-                Spacer(minLength: 0)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.6))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .contain)
-    }
-}
-
 /// Where the person heard about us: the owner's answers, one tap each, and Skip. Over the list,
-/// in a box like a phone message left over, until it is answered.
+/// in a box, until it is answered.
 struct HeardBox: View {
     /// About as tall as this many of the lines under the list: the question and two rows of answers.
     static let lines = 4
@@ -3074,7 +2992,7 @@ struct SessionCardView: View {
                 // vanish, the same as when the terminal won.
                 HStack(spacing: 6) {
                     // An answer that never arrived is the one outcome that asks for something: bright.
-                    Text(verbatim: Format.settled(item.outcome)).foregroundStyle(.white.opacity(item.outcome == .notTaken ? 1 : 0.8))
+                    Text(verbatim: Format.settled(item.outcome, tool: item.tool)).foregroundStyle(.white.opacity(item.outcome == .notTaken ? 1 : 0.8))
                     // The request's own text, as bright as its values were: not the app's words.
                     if let detail = Format.settledDetail(item.outcome, tool: item.tool) { Text(verbatim: detail) }
                 }

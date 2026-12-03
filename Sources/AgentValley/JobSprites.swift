@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import SwiftUI
 
 /// The green terminal the crew holds when it runs `Bash`, shown on the bar while a background job

@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import Foundation
 
 /// What `crew install` and `crew uninstall` do to Claude Code's settings, the crew's font and

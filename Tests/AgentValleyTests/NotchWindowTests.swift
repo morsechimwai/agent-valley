@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import AppKit
 import SwiftUI
 import XCTest
@@ -442,16 +443,19 @@ final class NotchWindowTests: XCTestCase {
         panel.takesKeys = true
         var times: [Date] = []
         panel.onKey = { _, at in times.append(at) }
-        let uptime = ProcessInfo.processInfo.systemUptime
+        // Read together, and every time below is measured from them, not from the moment it is
+        // checked: a Mac busy drawing for another app once read -3.57 s for -2 (2026-12-03).
+        let uptime = ProcessInfo.processInfo.systemUptime, start = Date()
         func press(at timestamp: TimeInterval) {
             _ = panel.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: timestamp, windowNumber: panel.windowNumber,
                                                                  context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
         }
         press(at: uptime - 2)
-        XCTAssertEqual(times[0].timeIntervalSinceNow, -2, accuracy: 0.5)
-        // A time ahead of the clock is not believed.
+        XCTAssertEqual(times[0].timeIntervalSince(start), -2, accuracy: 0.5)
+        // A time ahead of the clock is not believed: the key is timed as it is handled.
+        let before = Date()
         press(at: uptime + 60)
-        XCTAssertEqual(times[1].timeIntervalSinceNow, 0, accuracy: 0.5)
+        XCTAssertTrue((before...Date()).contains(times[1]), "\(times[1]) not between \(before) and now")
         let now = Date(timeIntervalSince1970: 1000)
         XCTAssertEqual(NotchPanel.when(40, now: now, uptime: 42), now.addingTimeInterval(-2))
         XCTAssertEqual(NotchPanel.when(50, now: now, uptime: 42), now)

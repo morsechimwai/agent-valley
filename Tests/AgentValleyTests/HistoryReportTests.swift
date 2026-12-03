@@ -73,9 +73,11 @@ final class HistoryReportTests: XCTestCase {
                          agent: n % 5 == 0 ? "Explore" : "main", model: models[n % 4], input: 10, read: 50_000, output: 900)
         }
         let pick = HistoryPick(span: .month, anchor: date("2026-10-15T12:00:00.000Z"), day: date("2026-10-12T00:00:00.000Z"))
-        let started = Date()
+        // This thread's CPU time, not the clock's: with the Mac busy elsewhere the clock read
+        // 0.43 to 0.71 s for the same work (2026-12-03).
+        let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let report = HistoryReport.make(LedgerSlice(answers: answers, folders: folders), pick: pick, calendar: utc, home: home)
-        let seconds = Date().timeIntervalSince(started)
+        let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started) / 1e9
         XCTAssertEqual(report.bars.count, 31)
         XCTAssertEqual(report.hours.count, 24)
         XCTAssertEqual(report.projects.count, 340)

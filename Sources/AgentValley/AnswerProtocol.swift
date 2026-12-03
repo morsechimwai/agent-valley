@@ -4,7 +4,6 @@ import Foundation
 /// Which hook a request is from.
 enum HookPath: Equatable {
     case permissionRequest
-    case stopWait
     /// SessionStart or SubagentStart asking who it is. `pid`: the Claude Code it runs under;
     /// `terminal`: the terminal's TERM_PROGRAM; `login`: how that Claude Code signs in.
     case crewIntro(pid: Int32?, terminal: String?, login: LoginKind? = nil)
@@ -22,10 +21,11 @@ enum AnswerProtocol {
     static let maxHeaderBytes = 16 * 1024
     static let maxBodyBytes = 1024 * 1024
 
-    /// Reads the request a hook script sends: `POST /permission-request`, `POST /stop-wait` or
-    /// `POST /crew-intro` with a JSON body, the last with `X-Claude-Pid`, `X-Term-Program` and
-    /// `X-Claude-Login` headers if it has them.
-    /// Anything else is invalid; nothing here is guessed at or repaired.
+    /// Reads the request a hook script sends: `POST /permission-request` or `POST /crew-intro` with
+    /// a JSON body, the second with `X-Claude-Pid`, `X-Term-Program` and `X-Claude-Login` headers if
+    /// it has them.
+    /// Anything else is invalid; nothing here is guessed at or repaired. An older plugin's Stop hook
+    /// (`POST /stop-wait`) is too: dropped unanswered, its script prints nothing and the turn ends.
     static func parse(_ data: Data) -> HTTPRequest {
         guard let end = data.range(of: Data("\r\n\r\n".utf8)) else {
             return data.count > maxHeaderBytes ? .invalid : .needMore
@@ -35,8 +35,6 @@ enum AnswerProtocol {
         var path: HookPath
         if lines[0].hasPrefix("POST /permission-request HTTP/1.") {
             path = .permissionRequest
-        } else if lines[0].hasPrefix("POST /stop-wait HTTP/1.") {
-            path = .stopWait
         } else if lines[0].hasPrefix("POST /crew-intro HTTP/1.") {
             path = .crewIntro(pid: nil, terminal: nil)
         } else {
@@ -60,11 +58,6 @@ enum AnswerProtocol {
         guard let length, (0...maxBodyBytes).contains(length) else { return .invalid }
         let body = data[end.upperBound...]
         return body.count < length ? .needMore : .complete(path: path, body: Data(body.prefix(length)))
-    }
-
-    /// What a Stop hook answers to make Claude carry on with `reason` as its next instruction.
-    static func block(reason: String) -> Data {
-        (try? JSONSerialization.data(withJSONObject: ["decision": "block", "reason": reason], options: [.sortedKeys])) ?? Data()
     }
 
     /// The session's id: the name of its transcript file, taken from the text of the hook's path.
@@ -97,26 +90,6 @@ enum Answer: Equatable {
     case option(String)
     /// A question left unanswered: Claude Code is told so, and carries on without one.
     case skip
-}
-
-/// A Stop hook: Claude finished its turn and is waiting to hear whether to carry on.
-/// Everything in it is untrusted text.
-struct StopWait: Equatable {
-    let session: String
-    let lastMessage: String
-
-    init(session: String, lastMessage: String) {
-        self.session = session
-        self.lastMessage = lastMessage
-    }
-
-    init?(hookInput: Data) {
-        guard let object = SafeJSON.object(hookInput),
-              let transcript = object["transcript_path"] as? String,
-              let session = AnswerProtocol.session(transcriptPath: transcript) else { return nil }
-        // Not every Claude Code sends the last message; the turn ended all the same.
-        self.init(session: session, lastMessage: object["last_assistant_message"] as? String ?? "")
-    }
 }
 
 /// A SessionStart or SubagentStart hook asking who it is. For SubagentStart, `session` is the
@@ -241,7 +214,6 @@ struct Ask: Equatable {
     }
 
     static let maxCharacters = 600
-
     static let maxLines = 8
     /// The columns that fit on one line under a row in the panel.
     static let wrapAt = 60
@@ -303,13 +275,12 @@ struct Ask: Equatable {
             guard isShowable(text, multiline: true) else { return .terminalOnly(text: "Question") }
             // The question's short label, drawn before it. One that cannot be drawn as written is
             // left out: the question says everything without it.
-            var header = (questions[0]["header"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-            if !isShowable(header, multiline: false) || columns(header) > maxHeaderColumns { header = "" }
+            let header = cleanHeader(questions[0])
             // It stands beside the question, which wraps in the room that is left: its own
             // columns, and three for its padding and the gap after it.
             let questionWidth = wrapAt - (header.isEmpty ? 0 : columns(header) + 3)
             let listed = questions[0]["options"] as? [[String: Any]] ?? []
-            let options = listed.map { Option(label: $0["label"] as? String ?? "", detail: $0["description"] as? String ?? "") }
+            let options = options(listed)
             // A description wraps under its label, whole. All the rows together have to fit.
             let optionLines = options.reduce(0) { $0 + 1 + ($1.detail.isEmpty ? 0 : wordWrappedLines($1.detail, at: optionWrapAt)) }
             let visible = questions[0]["multiSelect"] as? Bool != true
@@ -328,6 +299,16 @@ struct Ask: Equatable {
         default:
             return display(tool: tool, input: input).map { .permission($0) } ?? .permissionHidden(partial(input: input))
         }
+    }
+
+    /// A question's short label, or "" when it cannot be drawn as written or is too wide.
+    private static func cleanHeader(_ question: [String: Any]) -> String {
+        let header = (question["header"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        return !isShowable(header, multiline: false) || columns(header) > maxHeaderColumns ? "" : header
+    }
+
+    private static func options(_ listed: [[String: Any]]) -> [Option] {
+        listed.map { Option(label: $0["label"] as? String ?? "", detail: $0["description"] as? String ?? "") }
     }
 
     /// Everything a permission request says, or nil when the panel cannot show all of it exactly
@@ -354,14 +335,19 @@ struct Ask: Equatable {
     }
 
     /// Whether `text` draws as written: every character visible, in order, on the line it is on.
-    /// Controls and invisible characters draw as nothing or as a line break; right-to-left text
-    /// and the marks that steer it reorder what stands next to them; a stack of combining marks
-    /// paints over other lines. A request carrying any of those cannot be judged from the screen.
+    /// Controls and invisible characters, blank-looking letters among them, draw as nothing or as
+    /// a line break; right-to-left text and the marks that steer it reorder what stands next to
+    /// them; a stack of combining marks paints over other lines. A request carrying any of those
+    /// cannot be judged from the screen.
     static func isShowable(_ text: String, multiline: Bool) -> Bool {
         text.allSatisfy { character in
             if character == "\n" { return multiline }
             if character == " " { return true }
-            guard character.unicodeScalars.count <= 4 else { return false }
+            guard character.unicodeScalars.count <= 4, let first = character.unicodeScalars.first else { return false }
+            // One that starts with a default-ignorable scalar (the Hangul fillers among them) or
+            // the blank Braille pattern draws as nothing. Behind a visible one, as an emoji's
+            // variation selector, such a scalar only changes how that one looks.
+            if first.properties.isDefaultIgnorableCodePoint || first == "\u{2800}" { return false }
             return character.unicodeScalars.allSatisfy { scalar in
                 switch scalar.properties.generalCategory {
                 case .control, .format, .lineSeparator, .paragraphSeparator, .spaceSeparator, .privateUse, .surrogate, .unassigned:

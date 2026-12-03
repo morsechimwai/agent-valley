@@ -1,3 +1,4 @@
+import AgentValleyCrew
 import XCTest
 @testable import AgentValley
 
@@ -21,8 +22,8 @@ final class SiteMascotsTests: XCTestCase {
                 ("done", .done, false, false, 0),
             ]
             for (pose, status, callsOut, blink, wave) in poses {
-                let cells = MascotView.pose(person, status: status, callsOut: callsOut, blink: blink, wave: wave)
-                try svg(cells, colour: person.hex, opacity: MascotView.fade(status))
+                let cells = person.posed(status: status, callsOut: callsOut, blink: blink, wave: wave)
+                try svg(cells, colour: person.hex, opacity: Person.fade(status))
                     .write(toFile: "\(out)/\(name)-\(pose).svg", atomically: true, encoding: .utf8)
             }
         }
@@ -30,13 +31,13 @@ final class SiteMascotsTests: XCTestCase {
         // the frames the notch steps through every 0.4 s, from that still on, one loop long.
         for (name, person) in people {
             for activity in Activity.allCases {
-                let still = MascotView.hold(activity, MascotView.pose(person, status: .working, callsOut: false, blink: false, wave: 0),
+                let still = MascotView.hold(activity, person.posed(status: .working, callsOut: false, blink: false, wave: 0),
                                             under: person.underEyes, tick: MascotView.stillTick)
                 try svg(still, colour: person.hex, opacity: 1)
                     .write(toFile: "\(out)/\(name)-\(activity).svg", atomically: true, encoding: .utf8)
                 let frames = (0..<Self.loop(activity)).map { index in
                     let tick = MascotView.stillTick + index
-                    let posed = MascotView.pose(person, status: .working, callsOut: false, blink: tick % 8 == 0, wave: 0)
+                    let posed = person.posed(status: .working, callsOut: false, blink: tick % 8 == 0, wave: 0)
                     return MascotView.hold(activity, posed, under: person.underEyes, tick: tick)
                 }
                 try strip(frames, colour: person.hex)
@@ -57,8 +58,8 @@ final class SiteMascotsTests: XCTestCase {
         for activity in Activity.allCases {
             let n = Self.loop(activity)
             for tick in 0..<n {
-                let a = MascotView.hold(activity, MascotView.pose(.guru, status: .working, callsOut: false, blink: tick % 8 == 0, wave: 0), under: Person.guru.underEyes, tick: tick)
-                let b = MascotView.hold(activity, MascotView.pose(.guru, status: .working, callsOut: false, blink: (tick + n) % 8 == 0, wave: 0), under: Person.guru.underEyes, tick: tick + n)
+                let a = MascotView.hold(activity, Person.guru.posed(status: .working, callsOut: false, blink: tick % 8 == 0, wave: 0), under: Person.guru.underEyes, tick: tick)
+                let b = MascotView.hold(activity, Person.guru.posed(status: .working, callsOut: false, blink: (tick + n) % 8 == 0, wave: 0), under: Person.guru.underEyes, tick: tick + n)
                 XCTAssertEqual(a, b, "\(activity) at \(tick)")
             }
         }
